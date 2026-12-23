@@ -81,6 +81,7 @@ shell.print = function(command, output) {
 	shell.shellElem.innerHTML = shell.shellElem.innerHTML.substring(0, shell.shellElem.innerHTML.indexOf('<span')) + line + defaultHTML;
 
 	shell.refresh();
+	shell.shellElem.scrollTop = shell.shellElem.scrollHeight;
 
 	shell.cursorPosition = 0;
 	shell.typer.innerHTML = '';
@@ -120,6 +121,7 @@ shell.execute = function(command) {
 			output += "--&nbsp<dcyan>help</>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<lcyan>Display this page.</>\n";
 			output += "--&nbsp<dcyan>clear</>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<lcyan>Clear the screen.</>\n";
 			output += "--&nbsp<dcyan>whoami</>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<lcyan>Display the current user.</>\n";
+			output += "--&nbsp<dcyan>svi -n &lt;id&gt;</>&nbsp;&nbsp;&nbsp;<lcyan>Fetch an SCP entry from the official Wiki.</>\n";
 			
 			break;
 		case 'clear':
@@ -157,36 +159,59 @@ function replaceFormattingTags(str) {
 	.replace(/<\/>/g, "</p>");
 }
 
+function escapeHTML(value) {
+	return String(value)
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;')
+		.replace(/'/g, '&#39;');
+}
+
 function fetchSCP(id) {
-	url = 'http://www.scp-wiki.net/scp-' + id;
+	var normalizedID = String(id || '').trim().replace(/^scp-/i, '');
+	if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(normalizedID)) {
+		shell.print('svi -n ' + id, replaceFormattingTags('<red>Invalid SCP ID.</>'));
+		return;
+	}
 
-	request(url, function(error, response, html) {
-		if (!error) {
-			var $ = cheerio.load(html);
-
-			oClass = $('strong:contains("Object Class:")')
-			objectClass = oClass.parent().text().replace(/Object Class:/g, '');
-
-			scp = $('strong:contains("Special Containment Procedures:")')
-			SCPs = scp.parent().text().replace(/Special Containment Procedures:/g, '');
-
-			SCPsArray = $('strong:contains("Special Containment Procedures:")').parent().nextUntil('strong < p').addBack();
-			
-			output += "<lyellow>Subject class:</>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<strong>" + objectClass + "</strong>\n";
-			output += "<lyellow>Subject number:</>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<strong>" + id + "</strong>\n\n";
-			output += "<lyellow>Special Containment Procedures:</> <strong>[]</strong>\n";
-			output += "<div class='interfaceButton'>q: quit</div>";
-			output += "<div class='interfaceButton'>n: next</div>";
-			output += "<div class='interfaceButton'>p: prev</div>";
-
-			shell.print('scp -n ' + id, replaceFormattingTags(output));
-			shell.promptText = ':';
-			shell.state = 1;
-			document.getElementById('headerTitle').innerHTML = '<center>SCP Viewer Interface</center>';
-			document.getElementById('prompt').innerHTML = shell.promptText;
-			document.getElementById('header').classList.add('scpViewer');
-			document.getElementById('crt').classList.add('scpViewer');
+	var url = 'https://scp-wiki.wikidot.com/scp-' + encodeURIComponent(normalizedID);
+	request.get({ url: url, timeout: 15000 }, function(error, response, html) {
+		if (error) {
+			shell.print('svi -n ' + normalizedID, replaceFormattingTags('<red>Unable to reach the official SCP Wiki: ' + escapeHTML(error.message) + '</>'));
+			return;
 		}
+
+		if (!response || response.statusCode < 200 || response.statusCode >= 300) {
+			var statusCode = response ? response.statusCode : 'unknown';
+			shell.print('svi -n ' + normalizedID, replaceFormattingTags('<red>The official SCP Wiki returned HTTP ' + statusCode + '.</>'));
+			return;
+		}
+
+		var $ = cheerio.load(html);
+		var title = $('#page-title').text().trim() || 'SCP-' + normalizedID.toUpperCase();
+		var article = $('#page-content').text()
+			.replace(/\r/g, '')
+			.replace(/[ \t]+\n/g, '\n')
+			.replace(/\n{3,}/g, '\n\n')
+			.trim();
+
+		if (!article) {
+			shell.print('svi -n ' + normalizedID, replaceFormattingTags('<red>The page loaded, but no article text was found.</>'));
+			return;
+		}
+
+		var output = '<lyellow>' + escapeHTML(title) + '</>\n';
+		output += '<lyellow>Source:</> https://scp-wiki.wikidot.com/scp-' + encodeURIComponent(normalizedID) + '\n\n';
+		output += escapeHTML(article);
+
+		shell.print('svi -n ' + normalizedID, replaceFormattingTags(output));
+		shell.promptText = ': ';
+		shell.state = 1;
+		document.getElementById('headerTitle').innerHTML = '<center>SCP Viewer Interface</center>';
+		document.getElementById('prompt').innerHTML = shell.promptText;
+		document.getElementById('header').classList.add('scpViewer');
+		document.getElementById('crt').classList.add('scpViewer');
 	});
 }
 

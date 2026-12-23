@@ -47,6 +47,8 @@ html, body {
   white-space: pre-wrap;
   margin-top: 30px;
   color: #bbb;
+  max-height: calc(100vh - 60px);
+  overflow-y: auto;
 }
 
 #shell .red, #shell .lightcyan, #shell .darkcyan, #shell .lightyellow {
